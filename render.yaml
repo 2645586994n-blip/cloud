@@ -3,7 +3,9 @@ services:
     name: workbuddy2api
     runtime: docker
     plan: free
-    healthCheckPath: /healthz
+    # 刻意不设 healthCheckPath：本项目 /healthz 在账号池为空时返回 503
+    # （Pool.ServableNow()==false），首次部署还没填凭证就会被判不健康、反复重启。
+    # 不设则 Render 只做端口探测，空池也能正常起来，进面板加账号后再变健康。
     envVars:
       - key: WB2A_API_KEY
         sync: false

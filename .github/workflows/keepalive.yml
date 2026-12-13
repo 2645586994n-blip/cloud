@@ -14,8 +14,12 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - name: ping healthz
+      - name: ping
+        # 只求「有入站请求」把 15 分钟休眠压住。
+        # /healthz 在账号池为空时返回 503，这属于正常状态，不能因此让 workflow 报红；
+        # 所以不用 -f，只打印状态码。
         run: |
-          curl -fsS --max-time 30 "https://${WB2A_HOST}/healthz"
+          code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 30 "https://${WB2A_HOST}/healthz")
+          echo "HTTP $code"
         env:
           WB2A_HOST: ${{ vars.WB2A_HOST }}
