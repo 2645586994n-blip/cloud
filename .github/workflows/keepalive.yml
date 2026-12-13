@@ -1,0 +1,21 @@
+name: keepalive
+
+# 放到你自己仓库的 .github/workflows/keepalive.yml
+# 在仓库 Settings -> Secrets and variables -> Actions -> Variables 里
+# 新增变量 WB2A_HOST，值为你的服务域名（如 xxx.onrender.com 或自定义域名，不带 https://）
+# Render Free 15 分钟无入站流量会休眠，这里每 10 分钟打一次 /healthz 压住休眠。
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ping healthz
+        run: |
+          curl -fsS --max-time 30 "https://${WB2A_HOST}/healthz"
+        env:
+          WB2A_HOST: ${{ vars.WB2A_HOST }}

@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: workbuddy2api
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: WB2A_API_KEY
+        sync: false
+      - key: WB2A_AUTHS_B64
+        sync: false
+      - key: TZ
+        value: Asia/Shanghai
+      - key: WB2A_NO_BROWSER
+        value: "1"
