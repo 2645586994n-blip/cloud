@@ -1,0 +1,60 @@
+name: build-freebsd
+
+# 为 Serv00（FreeBSD / amd64）交叉编译 wb2api 及配套工具，产出可直接上传的 tar.gz。
+# 触发方式：推送到 main 自动构建，或在 Actions 页面点 Run workflow 手动触发。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-freebsd.yml'
+      - 'serv00/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # 1) 当前仓库（含 serv00/install.sh），放到 wrapper/
+      - uses: actions/checkout@v4
+        with:
+          path: wrapper
+
+      # 2) 上游项目源码（本项目本体），放到 src/
+      - uses: actions/checkout@v4
+        with:
+          repository: misakano7545/workbuddy2api-panel
+          ref: main
+          path: src
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/go.mod
+
+      - name: build freebsd/amd64
+        run: |
+          set -euo pipefail
+          cd src
+          mkdir -p ../dist/scripts
+          for cmd in server login signin credit; do
+            echo "building cmd/$cmd ..."
+            CGO_ENABLED=0 GOOS=freebsd GOARCH=amd64 \
+              go build -trimpath -ldflags="-s -w" -o "../dist/$cmd" "./cmd/$cmd"
+          done
+          cp config.example.json ../dist/
+          cp login.sh signin.sh credit.sh ../dist/
+          cp scripts/probe_active.py ../dist/scripts/ 2>/dev/null || true
+          cp ../wrapper/serv00/install.sh ../dist/
+          chmod +x ../dist/login.sh ../dist/signin.sh ../dist/credit.sh ../dist/install.sh
+          cd ../dist && tar -czf ../wb2api-freebsd-amd64.tar.gz .
+          ls -lh ../wb2api-freebsd-amd64.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wb2api-freebsd-amd64
+          path: wb2api-freebsd-amd64.tar.gz
+          if-no-files-found: error
+          retention-days: 30
