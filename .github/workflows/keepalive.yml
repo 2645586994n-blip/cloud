@@ -1,9 +1,7 @@
 name: keepalive
 
-# 放到你自己仓库的 .github/workflows/keepalive.yml
-# 在仓库 Settings -> Secrets and variables -> Actions -> Variables 里
-# 新增变量 WB2A_HOST，值为你的服务域名（如 xxx.onrender.com 或自定义域名，不带 https://）
-# Render Free 15 分钟无入站流量会休眠，这里每 10 分钟打一次 /healthz 压住休眠。
+env:
+  WB2A_HOST: workbuddy2api-t9ta.onrender.com
 
 on:
   schedule:
@@ -15,11 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: ping
-        # 只求「有入站请求」把 15 分钟休眠压住。
-        # /healthz 在账号池为空时返回 503，这属于正常状态，不能因此让 workflow 报红；
-        # 所以不用 -f，只打印状态码。
         run: |
-          code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 30 "https://${WB2A_HOST}/healthz")
+          url="https://${WB2A_HOST}/healthz"
+          echo "GET $url"
+          code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 90 "$url" || echo "000")
           echo "HTTP $code"
-        env:
-          WB2A_HOST: ${{ vars.WB2A_HOST }}
