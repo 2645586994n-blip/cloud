@@ -76,8 +76,14 @@ def resolve_model(name: str | None) -> str:
     return key
 
 
-async def chat(prompt: str, model: str, system: str = "", max_tokens: int = 1500) -> str:
-    """调网关的 /v1/chat/completions，返回纯文本。所有异常都转成中文提示。"""
+async def chat(prompt: str, model: str, system: str = "", max_tokens: int = 8192) -> str:
+    """调网关的 /v1/chat/completions，返回纯文本。所有异常都转成中文提示。
+
+    注意：不同上游模型对 max_tokens 的态度不一样——
+    deep/balanced/fast 这类「聚合档」会严格按 max_tokens 截断（finish_reason=length），
+    而 deepseek-v4.1-flash 一类会忽略它。所以默认给足 8192，
+    并且在 finish_reason=length 时明确告知被截断，绝不能把半截话当完整回答返回。
+    """
     if not API_KEY:
         return "服务端未配置 WB2A_API_KEY，无法调用模型。请检查环境变量。"
 
@@ -118,7 +124,8 @@ async def chat(prompt: str, model: str, system: str = "", max_tokens: int = 1500
 
     try:
         data = r.json()
-        msg = data["choices"][0]["message"]
+        choice = data["choices"][0]
+        msg = choice["message"]
     except (json.JSONDecodeError, KeyError, IndexError):
         return f"上游返回格式不认识：{r.text[:400]}"
 
@@ -128,10 +135,17 @@ async def chat(prompt: str, model: str, system: str = "", max_tokens: int = 1500
     if not text:
         return "模型返回了空内容，重试一次或换个模型（把 model 参数填 deepseek 试试）。"
 
+    finish = (choice.get("finish_reason") or "").lower()
     usage = data.get("usage") or {}
     log.info(
-        "chat ok model=%s tokens=%s credit=%s", model, usage.get("total_tokens"), usage.get("credit")
+        "chat ok model=%s finish=%s tokens=%s credit=%s",
+        model, finish, usage.get("completion_tokens"), usage.get("credit"),
     )
+    if finish == "length":
+        text += (
+            "\n\n——（以上输出达到 max_tokens 上限被截断，不是完整回答。"
+            "可以把 max_tokens 调大后重问，或让我分几次继续写。）"
+        )
     return text
 
 
@@ -144,18 +158,31 @@ except TypeError:  # 老版本 SDK 不支持这两个参数
     mcp = FastMCP("workbuddy")
 
 
+def clamp_tokens(v, default: int = 8192, lo: int = 256, hi: int = 32000) -> int:
+    """把 max_tokens 收敛到安全区间；0/空/非法值一律用默认值。"""
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    if n <= 0:
+        return default
+    return max(lo, min(hi, n))
+
+
 @mcp.tool()
-async def ask_workbuddy(question: str, model: str = "") -> str:
+async def ask_workbuddy(question: str, model: str = "", max_tokens: int = 0) -> str:
     """把问题交给 WorkBuddy 的多模型池作答，适合需要长推理、较新知识或代码能力的难题。
 
     Args:
         question: 用户要问的完整问题，用自然语言描述，越具体越好。
         model: 可选。想指定模型时填 fast(快)、balanced(均衡)、deep(最强)、
                free(免费)、deepseek、glm、kimi；不填则用默认模型。
+        max_tokens: 可选。回答长度上限，默认 8192，允许 256–32000。
+                    需要长文/多部分回答时调大（如 16000），否则可能在半句被截断。
     """
     if not question or not question.strip():
         return "问题是空的，请把要问的内容说清楚。"
-    return await chat(question.strip(), resolve_model(model))
+    return await chat(question.strip(), resolve_model(model), max_tokens=clamp_tokens(max_tokens))
 
 
 @mcp.tool()
@@ -172,7 +199,7 @@ async def summarize(text: str, focus: str = "") -> str:
     prompt = text.strip()
     if focus and focus.strip():
         prompt = f"【只关注】{focus.strip()}\n\n【原文】\n{prompt}"
-    return await chat(prompt, CHEAP_MODEL, system=system, max_tokens=2000)
+    return await chat(prompt, CHEAP_MODEL, system=system, max_tokens=4096)
 
 
 @mcp.tool()
@@ -189,7 +216,7 @@ async def translate(text: str, target_language: str = "英文") -> str:
         f"你是专业翻译。把用户给的内容翻译成{target_language}，"
         "保持原意、语气和分段，专有名词保留原文并在必要时加括号注释，只输出译文。"
     )
-    return await chat(text.strip(), CHEAP_MODEL, system=system, max_tokens=2000)
+    return await chat(text.strip(), CHEAP_MODEL, system=system, max_tokens=4096)
 
 
 @mcp.tool()
