@@ -6,10 +6,19 @@ services:
     # 刻意不设 healthCheckPath：本项目 /healthz 在账号池为空时返回 503
     # （Pool.ServableNow()==false），首次部署还没填凭证就会被判不健康、反复重启。
     # 不设则 Render 只做端口探测，空池也能正常起来，进面板加账号后再变健康。
+    #
+    # 这个服务是「三合一」：
+    #   0.0.0.0:$PORT  → proxy.py 按路径分流
+    #     /mcp*        →   内网 MCP 服务（超级小爱用）
+    #     其它          →   内网 wb2api 网关（/v1、/panel、/healthz …）
     envVars:
       - key: WB2A_API_KEY
         sync: false
+      # 账号凭证的持久副本（面板导入只活在临时盘，重部署会丢）
       - key: WB2A_AUTHS_B64
+        sync: false
+      # 超级小爱里「Auth Token」填这个值；建议 openssl rand -hex 24 生成
+      - key: MCP_BEARER_TOKEN
         sync: false
       - key: TZ
         value: Asia/Shanghai
