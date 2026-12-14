@@ -52,7 +52,22 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 
-from usage_merge import merge_totals
+try:
+    from usage_merge import merge_totals
+except ImportError:
+    # Dockerfile 的 COPY 行没有包含 usage_merge.py，容器里导入不到时内联兜底，
+    # 避免 proxy 子进程 ModuleNotFoundError 导致整个 entrypoint exit 1。
+    def merge_totals(frozen: dict, raw: dict) -> dict:
+        out = dict(raw or {})
+        for k, v in (frozen or {}).items():
+            if not isinstance(v, (int, float)) or isinstance(v, bool):
+                continue
+            if k in out and isinstance(out[k], (int, float)) and not isinstance(out[k], bool):
+                s = out[k] + v
+                out[k] = int(s) if float(s).is_integer() else s
+            elif k not in out:
+                out[k] = v
+        return out
 
 logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "INFO"),
