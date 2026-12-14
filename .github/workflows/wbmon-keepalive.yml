@@ -1,0 +1,36 @@
+name: wbmon-keepalive
+
+# 每 20 分钟唤醒一次「云端签到助手」。
+#
+# 该服务托管在 WorkBuddy 应用沙箱上，是「请求驱动」的：没人访问就休眠，
+# 休眠期间服务内的定时任务全部停止 —— 每日签到、猫猫旅行领取与派出、
+# 成长任务补缺口、令牌续期，一个都不会跑。
+#
+# 这个工作流用一个不依赖个人电脑的外部定时器去访问 /health，
+# 让沙箱长期保持可用，于是电脑关机期间签到照常完成。
+# 访问的 /health 是免鉴权端点，只返回账号数量、告警和令牌剩余天数，
+# 不含任何账号明细或令牌。
+on:
+  schedule:
+    - cron: '*/20 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake cloud worker and report health
+        env:
+          HEALTH_URL: https://wb-cloud-worker-24761.app.workbuddy.host/health?sharecode=WAK6DM2BDC
+        run: |
+          set -u
+          code=$(curl -sS -o /tmp/wbmon_health.json -w '%{http_code}' --max-time 60 "$HEALTH_URL" || echo 000)
+          echo "HTTP $code"
+          if [ "$code" = "200" ]; then
+            head -c 600 /tmp/wbmon_health.json
+            echo
+            exit 0
+          fi
+          echo "::warning::云端签到助手未响应，沙箱可能仍在冷启动"
+          exit 1
